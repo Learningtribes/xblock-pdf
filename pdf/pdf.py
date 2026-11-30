@@ -233,7 +233,7 @@ class PdfBlock(
             url = self.url
         else:
             url = _safe_pdf_url(raw_url)
-        if not isinstance(display_name, string_types) or not display_name.strip():
+        if not isinstance(display_name, str) or not display_name.strip():
             return {
                 'result': 'error',
                 'message': _("Enter a name."),
@@ -252,7 +252,7 @@ class PdfBlock(
         source_text = None
         if 'source_text' in data:
             source_text = data.get('source_text')
-            if not isinstance(source_text, string_types):
+            if not isinstance(source_text, str):
                 return {
                     'result': 'error',
                     'message': _("Source document text must be text."),

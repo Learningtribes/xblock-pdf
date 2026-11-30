@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
 """Unit tests for PdfBlock.save_pdf and PdfBlock.studio_view."""
-from __future__ import unicode_literals
 
 import json
 import unittest
