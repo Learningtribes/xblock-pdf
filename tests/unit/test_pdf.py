@@ -2,7 +2,10 @@
 """Unit tests for PdfBlock.save_pdf and PdfBlock.studio_view."""
 
 import json
+import sys
+import types
 import unittest
+from unittest import mock
 
 import django
 from django.conf import settings
@@ -18,6 +21,15 @@ class MockRuntime(TestRuntime):
     def __init__(self, **kwargs):
         field_data = kwargs.get('field_data', KvsFieldData(DictKeyValueStore()))
         super(MockRuntime, self).__init__(field_data=field_data)
+        self._user_service = kwargs.get('user_service')
+
+    def service(self, block, name):
+        if name == 'user':
+            return self._user_service
+        service = getattr(super(MockRuntime, self), 'service', None)
+        if service is not None:
+            return service(block, name)
+        return None
 
 if not settings.configured:
     settings.configure(
@@ -35,6 +47,7 @@ except RuntimeError:
     pass
 
 from pdf.pdf import PdfBlock  # noqa: E402
+from xblock.exceptions import JsonHandlerError  # noqa: E402
 
 
 COURSE_ID = 'course-v1:org+course+run'
@@ -249,6 +262,46 @@ class SavePdfTests(PdfBlockTestCase):
         self.assertEqual(result['result'], 'success')
         self.assertEqual(self.block.source_text, 'Handout')
         self.assertEqual(self.block.source_url, '')
+
+    def test_denies_save_when_user_lacks_course_staff(self):
+        class _User(object):
+            is_staff = False
+
+        class _UserService(object):
+            _django_user = _User()
+
+        self.runtime._user_service = _UserService()
+        roles = types.ModuleType('common.djangoapps.student.roles')
+
+        class _Role(object):
+            def __init__(self, course_key):
+                pass
+
+            def has_user(self, user):
+                return False
+
+        roles.CourseInstructorRole = _Role
+        roles.CourseStaffRole = _Role
+        student = types.ModuleType('common.djangoapps.student')
+        student.roles = roles
+        djangoapps = types.ModuleType('common.djangoapps')
+        djangoapps.student = student
+        common = types.ModuleType('common')
+        common.djangoapps = djangoapps
+        for pkg in (common, djangoapps, student):
+            pkg.__path__ = []  # mark as package for nested imports
+        packages = {
+            'common': common,
+            'common.djangoapps': djangoapps,
+            'common.djangoapps.student': student,
+            'common.djangoapps.student.roles': roles,
+        }
+        with mock.patch.dict(sys.modules, packages):
+            with self.assertRaises(JsonHandlerError):
+                self.block._assert_save_pdf_course_staff()
+
+        self.assertEqual(self.block.display_name, 'Lecture notes')
+        self.assertEqual(self.block.url, RELATIVE_URL)
 
 
 class StudioViewTests(PdfBlockTestCase):
