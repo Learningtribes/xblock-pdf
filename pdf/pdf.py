@@ -8,7 +8,7 @@ from mako.template import Template
 from urllib.parse import urlparse
 from xblock.core import XBlock
 from xblock.exceptions import JsonHandlerError
-from student.roles import CourseInstructorRole, CourseStaffRole
+from common.djangoapps.student.roles import CourseInstructorRole, CourseStaffRole
 from xblock.fields import Scope, String, Boolean
 from xblock.fragment import Fragment
 from xblock.utils.settings import XBlockWithSettingsMixin, ThemableXBlockMixin
