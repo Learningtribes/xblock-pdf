@@ -169,7 +169,7 @@ class PdfBlock(
         when viewing courses.
         """
         safe_url = _safe_pdf_url(self.url) or ''
-        safe_source_url = (_safe_pdf_url(self.source_url) or '') if self.source_url else ''
+        safe_source_url = _safe_pdf_url(self.source_url) or ''
 
         context = {
             'display_name': self.display_name,
@@ -235,12 +235,12 @@ class PdfBlock(
         """
         The download file event handler.
 
-        Analytics events use stored field values; learner HTML/JS uses sanitized URLs from student_view.
+        Event payloads use the same URL allow-list as student_view (not rendered to learners).
         """
         event_type = 'edx.pdf.downloaded'
         event_data = {
-            'url': self.url,
-            'source_url': self.source_url,
+            'url': _safe_pdf_url(self.url) or '',
+            'source_url': _safe_pdf_url(self.source_url) or '',
         }
         self.runtime.publish(self, event_type, event_data)
 

@@ -94,6 +94,28 @@ def fragment_javascript(fragment):
     return u'\n'.join(chunks)
 
 
+def fake_crequest_modules(host='localhost'):
+    """Minimal crequest tree so pdf_view Mako can call CrequestMiddleware.get_request()."""
+    middleware = types.ModuleType('crequest.middleware')
+
+    class CrequestMiddleware(object):
+        @staticmethod
+        def get_request():
+            request = mock.Mock()
+            request.get_host.return_value = host
+            return request
+
+    middleware.CrequestMiddleware = CrequestMiddleware
+    crequest = types.ModuleType('crequest')
+    crequest.middleware = middleware
+    for pkg in (crequest, middleware):
+        pkg.__path__ = []
+    return {
+        'crequest': crequest,
+        'crequest.middleware': middleware,
+    }
+
+
 def fake_student_auth_modules(has_course_author_access):
     """Minimal common.djangoapps.student.auth tree for lazy-import tests."""
     auth = types.ModuleType('common.djangoapps.student.auth')
@@ -151,6 +173,14 @@ class PdfBlockTestCase(unittest.TestCase):
 class StudentViewTests(PdfBlockTestCase):
     """student_view only exposes URLs that pass _safe_pdf_url."""
 
+    def setUp(self):
+        super(StudentViewTests, self).setUp()
+        self.runtime.publish = mock.Mock()
+        self.crequest_modules = fake_crequest_modules()
+        self.crequest_patcher = mock.patch.dict(sys.modules, self.crequest_modules)
+        self.crequest_patcher.start()
+        self.addCleanup(self.crequest_patcher.stop)
+
     def test_student_view_strips_unsafe_pdf_url_from_markup_and_init(self):
         self.block.url = 'javascript:alert(1)'
         self.block.source_url = 'data:text/html,<script>alert(1)</script>'
@@ -161,6 +191,7 @@ class StudentViewTests(PdfBlockTestCase):
 
         self.assertNotIn('javascript:', html.lower())
         self.assertNotIn('data:', html.lower())
+        self.assertNotIn('href="none"', html.lower())
         self.assertEqual(init_args['url'], '')
         self.assertEqual(init_args['source_url'], '')
         self.assertIsNotNone(init_args['source_url'])
