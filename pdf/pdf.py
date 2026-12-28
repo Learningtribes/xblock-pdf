@@ -168,12 +168,15 @@ class PdfBlock(
         The primary view of the XBlock, shown to students
         when viewing courses.
         """
+        safe_url = _safe_pdf_url(self.url) or ''
+        safe_source_url = _safe_pdf_url(self.source_url) if self.source_url else ''
+
         context = {
             'display_name': self.display_name,
-            'url': self.url,
+            'url': safe_url,
             'allow_download': self.allow_download,
             'source_text': self.source_text,
-            'source_url': self.source_url,
+            'source_url': safe_source_url,
             '_i18n_service': self.i18n_service
         }
 
@@ -181,8 +184,8 @@ class PdfBlock(
 
         event_type = 'edx.pdf.loaded'
         event_data = {
-            'url': self.url,
-            'source_url': self.source_url,
+            'url': safe_url,
+            'source_url': safe_source_url,
         }
         self.runtime.publish(self, event_type, event_data)
 
@@ -190,11 +193,11 @@ class PdfBlock(
         frag.add_javascript(self.load_resource("static/js/pdf_view.js"))
         frag.initialize_js('pdfXBlockInitView', {
             'display_name': self.display_name,
-            'url': self.url,
+            'url': safe_url,
             'allow_download': self.allow_download,
             'source_text': self.source_text,
-            'source_url': self.source_url,
-            'iframe_url': '/static/pdf/web/viewer.html?file=' + self.url
+            'source_url': safe_source_url,
+            'iframe_url': '/static/pdf/web/viewer.html?file=' + safe_url
         })
         return frag
 
@@ -248,9 +251,8 @@ class PdfBlock(
         value, or a URL whose scheme is not http, https, or a site-relative
         path is rejected and the stored values are left unchanged.
 
-        A URL equal to the stored value is kept even when it would fail that
-        check, so a legacy block can still be renamed. The check applies only
-        when the URL changes.
+        Every URL is validated, including values already stored on the block,
+        so javascript:, data: and other unsafe schemes cannot persist.
         """
         self._assert_save_pdf_course_staff()
         if not isinstance(data, dict) or 'display_name' not in data or 'url' not in data:
@@ -260,11 +262,7 @@ class PdfBlock(
             }
 
         display_name = data.get('display_name')
-        raw_url = data.get('url')
-        if raw_url == self.url:
-            url = self.url
-        else:
-            url = _safe_pdf_url(raw_url)
+        url = _safe_pdf_url(data.get('url'))
         if not isinstance(display_name, str) or not display_name.strip():
             return {
                 'result': 'error',

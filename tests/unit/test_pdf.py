@@ -148,6 +148,37 @@ class PdfBlockTestCase(unittest.TestCase):
         return response_json(self.block.handle('save_pdf', make_request(payload)))
 
 
+class StudentViewTests(PdfBlockTestCase):
+    """student_view only exposes URLs that pass _safe_pdf_url."""
+
+    def test_student_view_strips_unsafe_pdf_url_from_markup_and_init(self):
+        self.block.url = 'javascript:alert(1)'
+        self.block.source_url = 'data:text/html,<script>alert(1)</script>'
+
+        fragment = self.block.student_view()
+        html = fragment_html(fragment)
+        init_args = fragment_init_args(fragment)
+
+        self.assertNotIn('javascript:', html.lower())
+        self.assertNotIn('data:', html.lower())
+        self.assertEqual(init_args['url'], '')
+        self.assertEqual(init_args['source_url'], '')
+        self.assertEqual(init_args['iframe_url'], '/static/pdf/web/viewer.html?file=')
+
+    def test_student_view_renders_safe_urls(self):
+        self.block.url = RELATIVE_URL
+        self.block.source_url = HTTPS_URL
+
+        fragment = self.block.student_view()
+        html = fragment_html(fragment)
+        init_args = fragment_init_args(fragment)
+
+        self.assertIn(RELATIVE_URL, html)
+        self.assertIn(HTTPS_URL, html)
+        self.assertEqual(init_args['url'], RELATIVE_URL)
+        self.assertEqual(init_args['source_url'], HTTPS_URL)
+
+
 class SavePdfTests(PdfBlockTestCase):
     """save_pdf validates input before it writes field values."""
 
@@ -213,7 +244,7 @@ class SavePdfTests(PdfBlockTestCase):
         self.assertEqual(self.block.display_name, 'Lecture notes')
         self.assertEqual(self.block.url, RELATIVE_URL)
 
-    def test_keeps_legacy_url_when_unchanged(self):
+    def test_rejects_legacy_relative_url_even_when_unchanged(self):
         for legacy in ('files/notes.pdf', 'files/my notes.pdf'):
             self.block.url = legacy
             self.block.display_name = 'Lecture notes'
@@ -223,8 +254,8 @@ class SavePdfTests(PdfBlockTestCase):
                 'url': legacy,
             })
 
-            self.assertEqual(result['result'], 'success')
-            self.assertEqual(self.block.display_name, 'Renamed notes')
+            self.assertEqual(result['result'], 'error')
+            self.assertEqual(self.block.display_name, 'Lecture notes')
             self.assertEqual(self.block.url, legacy)
 
     def test_rejects_replacing_legacy_url_with_unsafe_url(self):
