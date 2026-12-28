@@ -17,7 +17,7 @@ def package_data(pkg, root_list):
 
 setup(
     name='xblock-pdf',
-    version='1.0.2.post1',
+    version='1.0.2.post2',
     description='Course component (Open edX XBlock) that provides an easy way to embed a PDF',
     packages=[
         'pdf',

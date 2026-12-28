@@ -134,15 +134,19 @@ class PdfBlock(
         Imports stay inside this helper so unit tests can import PdfBlock without the
         Platform student package. When no user service is available (standalone tests),
         the check is skipped.
+
+        LMS/CMS runtimes always provide the student app; an ImportError there is
+        denied access, not a skipped check.
         """
+        from xblock.exceptions import JsonHandlerError
+
         user_service = self.runtime.service(self, 'user')
         if user_service is None:
             return
         try:
             from common.djangoapps.student.roles import CourseInstructorRole, CourseStaffRole
         except ImportError:
-            return
-        from xblock.exceptions import JsonHandlerError
+            raise JsonHandlerError(403, _('Course staff access required'))
 
         user = user_service._django_user
         course_key = getattr(self, 'course_id', None) or self.scope_ids.usage_id.course_key

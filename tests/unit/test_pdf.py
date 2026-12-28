@@ -94,6 +94,35 @@ def fragment_javascript(fragment):
     return u'\n'.join(chunks)
 
 
+def fake_student_roles_modules(has_course_role=False):
+    """Minimal common.djangoapps.student.roles tree for lazy-import tests."""
+    roles = types.ModuleType('common.djangoapps.student.roles')
+
+    class _Role(object):
+        def __init__(self, course_key):
+            pass
+
+        def has_user(self, user):
+            return has_course_role
+
+    roles.CourseInstructorRole = _Role
+    roles.CourseStaffRole = _Role
+    student = types.ModuleType('common.djangoapps.student')
+    student.roles = roles
+    djangoapps = types.ModuleType('common.djangoapps')
+    djangoapps.student = student
+    common = types.ModuleType('common')
+    common.djangoapps = djangoapps
+    for pkg in (common, djangoapps, student):
+        pkg.__path__ = []
+    return {
+        'common': common,
+        'common.djangoapps': djangoapps,
+        'common.djangoapps.student': student,
+        'common.djangoapps.student.roles': roles,
+    }
+
+
 def fragment_init_args(fragment):
     raw_args = getattr(fragment, 'json_init_args', None)
     if raw_args is None:
@@ -271,34 +300,16 @@ class SavePdfTests(PdfBlockTestCase):
             _django_user = _User()
 
         self.runtime._user_service = _UserService()
-        roles = types.ModuleType('common.djangoapps.student.roles')
-
-        class _Role(object):
-            def __init__(self, course_key):
-                pass
-
-            def has_user(self, user):
-                return False
-
-        roles.CourseInstructorRole = _Role
-        roles.CourseStaffRole = _Role
-        student = types.ModuleType('common.djangoapps.student')
-        student.roles = roles
-        djangoapps = types.ModuleType('common.djangoapps')
-        djangoapps.student = student
-        common = types.ModuleType('common')
-        common.djangoapps = djangoapps
-        for pkg in (common, djangoapps, student):
-            pkg.__path__ = []  # mark as package for nested imports
-        packages = {
-            'common': common,
-            'common.djangoapps': djangoapps,
-            'common.djangoapps.student': student,
-            'common.djangoapps.student.roles': roles,
+        packages = fake_student_roles_modules(has_course_role=False)
+        payload = {
+            'display_name': 'Renamed notes',
+            'url': RELATIVE_URL,
         }
         with mock.patch.dict(sys.modules, packages):
             with self.assertRaises(JsonHandlerError):
                 self.block._assert_save_pdf_course_staff()
+            response = self.block.handle('save_pdf', make_request(payload))
+            self.assertEqual(response.status_code, 403)
 
         self.assertEqual(self.block.display_name, 'Lecture notes')
         self.assertEqual(self.block.url, RELATIVE_URL)
