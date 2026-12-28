@@ -7,8 +7,6 @@ from django.urls import reverse
 from mako.template import Template
 from urllib.parse import urlparse
 from xblock.core import XBlock
-from xblock.exceptions import JsonHandlerError
-from common.djangoapps.student.roles import CourseInstructorRole, CourseStaffRole
 from xblock.fields import Scope, String, Boolean
 from xblock.fragment import Fragment
 from xblock.utils.settings import XBlockWithSettingsMixin, ThemableXBlockMixin
@@ -129,6 +127,39 @@ class PdfBlock(
         """
         return files('pdf').joinpath(resource_path.lstrip('/')).read_text(encoding='utf-8')
 
+    def _assert_save_pdf_course_staff(self):
+        """
+        save_pdf must not run for learners on the LMS JSON handler path.
+
+        Uses Platform's has_course_author_access (the same helper ILT uses) so the
+        check matches who may edit the course (course staff/instructor and
+        privilege-flag grants; global is_staff without course access is not allowed).
+
+        Imports stay inside this helper so unit tests can import PdfBlock without the
+        Platform student package. When no user service is available (standalone tests),
+        the check is skipped. LMS/CMS runtimes always provide the student app; an
+        ImportError there is denied access, not a skipped check.
+        """
+        from xblock.exceptions import JsonHandlerError
+
+        user_service = self.runtime.service(self, 'user')
+        if user_service is None:
+            return
+        try:
+            from common.djangoapps.student.auth import has_course_author_access
+        except ImportError:
+            raise JsonHandlerError(403, _('Course staff access required'))
+
+        user = user_service._django_user
+        if user is None:
+            raise JsonHandlerError(403, _('Course staff access required'))
+        course_key = getattr(self, 'course_id', None) or self.scope_ids.usage_id.course_key
+        # Use the Platform's own course-author (studio write) permission check so it
+        # matches who may edit this course: it covers privilege-flag grants and does
+        # not let global is_staff users without course access through.
+        if not has_course_author_access(user, course_key):
+            raise JsonHandlerError(403, _('Course staff access required'))
+
     '''
     Main functions
     '''
@@ -221,6 +252,7 @@ class PdfBlock(
         check, so a legacy block can still be renamed. The check applies only
         when the URL changes.
         """
+        self._assert_save_pdf_course_staff()
         if not isinstance(data, dict) or 'display_name' not in data or 'url' not in data:
             return {
                 'result': 'error',

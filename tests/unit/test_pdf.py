@@ -2,7 +2,10 @@
 """Unit tests for PdfBlock.save_pdf and PdfBlock.studio_view."""
 
 import json
+import sys
+import types
 import unittest
+from unittest import mock
 
 import django
 from django.conf import settings
@@ -18,6 +21,15 @@ class MockRuntime(TestRuntime):
     def __init__(self, **kwargs):
         field_data = kwargs.get('field_data', KvsFieldData(DictKeyValueStore()))
         super(MockRuntime, self).__init__(field_data=field_data)
+        self._user_service = kwargs.get('user_service')
+
+    def service(self, block, name):
+        if name == 'user':
+            return self._user_service
+        service = getattr(super(MockRuntime, self), 'service', None)
+        if service is not None:
+            return service(block, name)
+        return None
 
 if not settings.configured:
     settings.configure(
@@ -35,6 +47,7 @@ except RuntimeError:
     pass
 
 from pdf.pdf import PdfBlock  # noqa: E402
+from xblock.exceptions import JsonHandlerError  # noqa: E402
 
 
 COURSE_ID = 'course-v1:org+course+run'
@@ -79,6 +92,26 @@ def fragment_javascript(fragment):
         elif data is not None:
             chunks.append(str(data))
     return u'\n'.join(chunks)
+
+
+def fake_student_auth_modules(has_course_author_access):
+    """Minimal common.djangoapps.student.auth tree for lazy-import tests."""
+    auth = types.ModuleType('common.djangoapps.student.auth')
+    auth.has_course_author_access = lambda user, course_key: has_course_author_access
+    student = types.ModuleType('common.djangoapps.student')
+    student.auth = auth
+    djangoapps = types.ModuleType('common.djangoapps')
+    djangoapps.student = student
+    common = types.ModuleType('common')
+    common.djangoapps = djangoapps
+    for pkg in (common, djangoapps, student):
+        pkg.__path__ = []
+    return {
+        'common': common,
+        'common.djangoapps': djangoapps,
+        'common.djangoapps.student': student,
+        'common.djangoapps.student.auth': auth,
+    }
 
 
 def fragment_init_args(fragment):
@@ -249,6 +282,60 @@ class SavePdfTests(PdfBlockTestCase):
         self.assertEqual(result['result'], 'success')
         self.assertEqual(self.block.source_text, 'Handout')
         self.assertEqual(self.block.source_url, '')
+
+    def test_denies_save_when_user_lacks_course_author_access(self):
+        class _UserService(object):
+            _django_user = mock.Mock()
+
+        self.runtime._user_service = _UserService()
+        packages = fake_student_auth_modules(has_course_author_access=False)
+        payload = {
+            'display_name': 'Renamed notes',
+            'url': RELATIVE_URL,
+        }
+        with mock.patch.dict(sys.modules, packages):
+            with self.assertRaises(JsonHandlerError):
+                self.block._assert_save_pdf_course_staff()
+            response = self.block.handle('save_pdf', make_request(payload))
+            self.assertEqual(response.status_code, 403)
+
+        self.assertEqual(self.block.display_name, 'Lecture notes')
+        self.assertEqual(self.block.url, RELATIVE_URL)
+
+    def test_allows_save_when_user_has_course_author_access(self):
+        class _UserService(object):
+            _django_user = mock.Mock()
+
+        self.runtime._user_service = _UserService()
+        packages = fake_student_auth_modules(has_course_author_access=True)
+        payload = {
+            'display_name': 'Renamed notes',
+            'url': RELATIVE_URL,
+        }
+        with mock.patch.dict(sys.modules, packages):
+            self.block._assert_save_pdf_course_staff()
+            response = self.block.handle('save_pdf', make_request(payload))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.block.display_name, 'Renamed notes')
+
+    def test_denies_save_when_course_author_access_cannot_be_imported(self):
+        class _UserService(object):
+            _django_user = mock.Mock()
+
+        self.runtime._user_service = _UserService()
+        with self.assertRaises(JsonHandlerError):
+            self.block._assert_save_pdf_course_staff()
+
+    def test_denies_save_when_user_service_has_no_django_user(self):
+        class _UserService(object):
+            _django_user = None
+
+        self.runtime._user_service = _UserService()
+        packages = fake_student_auth_modules(has_course_author_access=True)
+        with mock.patch.dict(sys.modules, packages):
+            with self.assertRaises(JsonHandlerError):
+                self.block._assert_save_pdf_course_staff()
 
 
 class StudioViewTests(PdfBlockTestCase):
