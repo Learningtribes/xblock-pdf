@@ -163,6 +163,7 @@ class StudentViewTests(PdfBlockTestCase):
         self.assertNotIn('data:', html.lower())
         self.assertEqual(init_args['url'], '')
         self.assertEqual(init_args['source_url'], '')
+        self.assertIsNotNone(init_args['source_url'])
         self.assertEqual(init_args['iframe_url'], '/static/pdf/web/viewer.html?file=')
 
     def test_student_view_renders_safe_urls(self):
